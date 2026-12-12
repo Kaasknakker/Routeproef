@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Routeproef</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
+<style>
+:root{--g:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--bg:#fff;--ink:#14201d;--mute:#5b6b67;--line:#d9e2df;--story:#1f7a5c;--instr:#e08a00}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;font:15px/1.45 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+button,select,input,textarea{font:inherit}
+button{background:var(--g);color:#fff;border:0;border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer;font-weight:600}
+button.alt{background:var(--lime);color:var(--g)}
+button.warn{background:var(--coral)}
+button.sm{min-height:36px;padding:6px 10px;font-size:14px}
+button:disabled{opacity:.4}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+input,select,textarea{border:1px solid var(--line);border-radius:8px;padding:8px;font-size:16px;width:100%;background:#fff;color:var(--ink)}
+label{display:block;font-size:13px;color:var(--mute);margin:8px 0 4px}
+header{background:var(--g);color:#fff;padding:8px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+header b{font-size:16px;margin-right:auto}
+.chip{background:rgba(255,255,255,.14);border-radius:20px;padding:3px 10px;font-size:13px;font-variant-numeric:tabular-nums}
+.chip.bad{background:var(--coral)}
+#map{flex:1 1 52%;min-height:200px;position:relative;background:#eef2f0}
+#follow{position:absolute;right:10px;bottom:10px;z-index:2}
+#editHint{position:absolute;left:10px;top:10px;z-index:2;background:var(--coral);color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;display:none}
+#panel{flex:1 1 48%;display:flex;flex-direction:column;border-top:1px solid var(--line);overflow:hidden}
+nav{display:flex;border-bottom:1px solid var(--line)}
+nav button{flex:1;background:none;color:var(--mute);border-radius:0;border-bottom:3px solid transparent}
+nav button.on{color:var(--g);border-bottom-color:var(--g)}
+.tab{display:none;overflow:auto;padding:12px;flex:1}
+.tab.on{display:block}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.row>*{flex:1 1 auto}
+.now{background:var(--lime);border-radius:10px;padding:10px;margin-bottom:10px}
+.now small{color:var(--mute);display:block}
+.item{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.item .t{flex:1}
+.item small{color:var(--mute);display:block}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.dot.story{background:var(--story)}.dot.instr{background:var(--instr)}
+h3{margin:12px 0 4px;font-size:14px}
+#log div{font-size:13px;border-bottom:1px solid var(--line);padding:3px 0;font-variant-numeric:tabular-nums}
+.note{font-size:13px;color:var(--mute)}
+#form{display:none;background:#f6f8f7;border-radius:10px;padding:10px;margin-bottom:10px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <b>Routeproef</b>
+  <span class="chip" id="cProg">0,0 / 0,0 km</span>
+  <span class="chip" id="cAcc">± – m</span>
+  <span class="chip" id="cSpd">– km/u</span>
+  <span class="chip" id="cState">gestopt</span>
+</header>
+<div id="map"><div id="editHint">Tik op de route om een punt te plaatsen</div><button id="follow" class="alt sm">Volg mij: aan</button></div>
+<div id="panel">
+  <nav>
+    <button data-t="rit" class="on">Rit</button>
+    <button data-t="punten">Punten</button>
+    <button data-t="route">Route</button>
+    <button data-t="log">Log</button>
+  </nav>
+  <div class="tab on" id="t-rit">
+    <div class="now"><small id="nowKind">Audio</small><span id="nowText">Niets aan het afspelen</span><small id="queueText"></small></div>
+    <div class="row">
+      <button id="bGps">Start met GPS</button>
+      <button id="bSim" class="alt">Start simulatie</button>
+    </div>
+    <div class="row">
+      <button id="bPause" class="alt" disabled>Pauze</button>
+      <button id="bStop" class="warn" disabled>Stop</button>
+    </div>
+    <h3>Simulatie</h3>
+    <label for="simSpeed">Snelheid: <span id="simSpeedV">40</span> km/u</label>
+    <input type="range" id="simSpeed" min="5" max="90" value="40">
+    <div class="row">
+      <div><label for="simMul">Versnelling</label><select id="simMul"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></div>
+      <div><label for="simNoise">GPS-ruis</label><select id="simNoise"><option value="0">geen</option><option value="8" selected>± 8 m</option><option value="20">± 20 m</option><option value="40">± 40 m</option></select></div>
+    </div>
+    <p class="note">De simulatie stuurt nep-GPS-posities langs het spoor door dezelfde verwerking als echte GPS, inclusief ruis en af en toe een slechte meting.</p>
+  </div>
+  <div class="tab" id="t-punten">
+    <div id="form">
+      <label for="fType">Soort</label>
+      <select id="fType"><option value="story">Verhaal</option><option value="instr">Routeaanwijzing</option></select>
+      <label for="fTitle">Titel</label><input id="fTitle">
+      <label for="fText">Tekst (wordt voorgelezen)</label><textarea id="fText" rows="4"></textarea>
+      <p class="note" id="fPos"></p>
+      <div class="row"><button id="fSave">Opslaan</button><button id="fDel" class="warn">Verwijderen</button><button id="fCancel" class="alt">Annuleren</button></div>
+    </div>
+    <div class="row"><button id="bEdit" class="alt">Punten plaatsen: uit</button></div>
+    <h3>Gemist</h3><div id="missed"><p class="note">Nog niets gemist.</p></div>
+    <h3>Alle punten</h3><div id="plist"></div>
+  </div>
+  <div class="tab" id="t-route">
+    <p id="rInfo" class="note"></p>
+    <div class="row"><button id="bDemo" class="alt">Demoroute laden</button></div>
+    <label for="fGpx">GPX-bestand importeren</label><input type="file" id="fGpx" accept=".gpx,application/gpx+xml,application/xml,text/xml">
+    <h3>Route opnemen</h3>
+    <p class="note">Rij, fiets of loop de route; de app legt het spoor vast. Bestaande punten worden gewist.</p>
+    <div class="row"><button id="bRec" class="alt">Opname starten</button></div>
+    <h3>Opslaan en delen</h3>
+    <div class="row"><button id="bExport" class="alt">Exporteren</button><button id="bImport" class="alt">Importeren uit tekstvak</button></div>
+    <textarea id="io" rows="4" placeholder="Route en punten als JSON"></textarea>
+    <p class="note" id="ioMsg"></p>
+    <h3>Instellingen</h3>
+    <div class="row">
+      <div><label for="sLead">Aanwijzing vooraf (s)</label><input type="number" id="sLead" min="2" max="30"></div>
+      <div><label for="sAcc">Max. onnauwkeurigheid (m)</label><input type="number" id="sAcc" min="10" max="200"></div>
+    </div>
+    <div class="row">
+      <div><label for="sOff">Van route vanaf (m)</label><input type="number" id="sOff" min="15" max="300"></div>
+      <div><label for="sRate">Spreeksnelheid</label><select id="sRate"><option value="0.9">0,9</option><option value="1">1,0</option><option value="1.1">1,1</option><option value="1.25">1,25</option></select></div>
+    </div>
+    <label><input type="checkbox" id="sKeep" style="width:auto"> Aanwijzingen ook tijdens pauze</label>
+  </div>
+  <div class="tab" id="t-log"><div class="row"><button id="bClearLog" class="alt sm">Log wissen</button><button id="bCopyLog" class="alt sm">Log kopiëren</button></div><div id="log"></div></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const KEY = 'routeproef-v1';
+const S = {leadSec: 8, maxAcc: 50, offDist: 60, rate: 1, keepInstr: true};
+
+/* ---------- demo ---------- */
+const DEMO = {
+  name: 'Demoroute (rechte lijnen, alleen voor simulatie)',
+  coords: [[5.660,52.766],[5.672,52.766],[5.686,52.767],[5.700,52.767],[5.700,52.775],[5.701,52.783],[5.700,52.790],[5.685,52.790],[5.670,52.791],[5.655,52.790],[5.640,52.790],[5.640,52.780],[5.641,52.772],[5.648,52.768],[5.660,52.766]],
+  pts: [
+    {type:'story', at:[5.664,52.766], title:'Welkom', text:'Welkom bij deze proefroute. Dit is een test van de audio. Verhalen spelen vanzelf af zodra je langs een punt komt.'},
+    {type:'story', at:[5.6965,52.767], title:'Lang verhaal voor de bocht', text:'Dit verhaal is expres lang, zodat het nog loopt als de volgende aanwijzing komt. Luister of het verhaal netjes pauzeert. Daarna hoor je een korte routeaanwijzing. Vervolgens moet dit verhaal vanzelf verdergaan, vanaf de zin waar het was. Dat is precies wat er in de bestaande app misging. Hier komt nog een zin om de tijd te vullen. En nog een laatste zin, en dan is het verhaal klaar.'},
+    {type:'instr', at:[5.700,52.767], title:'Linksaf', text:'Bij de kruising linksaf.'},
+    {type:'story', at:[5.700,52.780], title:'Twee verhalen dicht bij elkaar (1)', text:'Dit is het eerste van twee verhalen die dicht bij elkaar liggen. Het tweede verhaal moet wachten tot dit verhaal klaar is. Het mag dit verhaal niet afbreken. Pas als deze laatste zin is uitgesproken, begint het volgende verhaal.'},
+    {type:'story', at:[5.7002,52.7815], title:'Twee verhalen dicht bij elkaar (2)', text:'Dit is het tweede verhaal. Als je dit hoort na het eerste, dan werkt de wachtrij.'},
+    {type:'instr', at:[5.700,52.790], title:'Linksaf het erf over', text:'Bij de boerderij linksaf, het erf over.'},
+    {type:'story', at:[5.668,52.791], title:'Halverwege', text:'Je bent ongeveer halverwege de route. Dit verhaal is kort.'},
+    {type:'instr', at:[5.640,52.790], title:'Linksaf de polderweg in', text:'Linksaf, de polderweg in.'},
+    {type:'story', at:[5.640,52.784], title:'Bijna klaar', text:'Nog een klein stuk. Bij hoge simulatiesnelheid kun je hier testen of verhalen verlopen als je te snel gaat.'},
+    {type:'story', at:[5.6407,52.7815], title:'Snel achter elkaar', text:'Dit verhaal ligt vlak na het vorige. Bij hoge snelheid hoort het in de lijst met gemiste verhalen te komen in plaats van eindeloos achter elkaar af te spelen.'},
+    {type:'instr', at:[5.648,52.768], title:'Flauwe bocht', text:'Flauwe bocht naar links, daarna rechtdoor naar het eindpunt.'},
+    {type:'story', at:[5.6585,52.7662], title:'Einde', text:'Je bent bij het eindpunt. Dank je wel voor het testen.'}
+  ]
+};
+
+/* ---------- route geometry ---------- */
+let R = null;          // route
+let P = [];            // points {id,type,s,title,text}
+function buildRoute(name, coords){
+  const lat0 = coords[0][1], lon0 = coords[0][0];
+  const kx = Math.cos(lat0*Math.PI/180)*111320, ky = 110540;
+  const xy = coords.map(([lo,la]) => [(lo-lon0)*kx, (la-lat0)*ky]);
+  const cum = [0];
+  for (let i=1;i<xy.length;i++) cum.push(cum[i-1] + Math.hypot(xy[i][0]-xy[i-1][0], xy[i][1]-xy[i-1][1]));
+  return {name, coords, xy, cum, len: cum[cum.length-1], lat0, lon0, kx, ky};
+}
+const toXY = (lon,lat) => [(lon-R.lon0)*R.kx, (lat-R.lat0)*R.ky];
+function project(x, y, sMin = -Infinity, sMax = Infinity){
+  let best = null;
+  for (let i=0;i<R.xy.length-1;i++){
+    if (R.cum[i+1] < sMin || R.cum[i] > sMax) continue;
+    const [ax,ay] = R.xy[i], [bx,by] = R.xy[i+1];
+    const dx = bx-ax, dy = by-ay, L2 = dx*dx+dy*dy;
+    let t = L2 ? ((x-ax)*dx+(y-ay)*dy)/L2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const px = ax+t*dx, py = ay+t*dy, d = Math.hypot(x-px, y-py);
+    if (!best || d < best.d) best = {d, s: R.cum[i] + t*Math.sqrt(L2), i, t};
+  }
+  return best;
+}
+function posAt(s){
+  s = Math.max(0, Math.min(R.len, s));
+  let i = 0;
+  while (i < R.cum.length-2 && R.cum[i+1] < s) i++;
+  const seg = R.cum[i+1]-R.cum[i], t = seg ? (s-R.cum[i])/seg : 0;
+  const a = R.coords[i], b = R.coords[i+1];
+  return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t];
+}
+function lineTo(s){
+  const out = [];
+  for (let i=0;i<R.coords.length && R.cum[i] < s;i++) out.push(R.coords[i]);
+  out.push(posAt(s));
+  return out;
+}
+const km = m => (m/1000).toFixed(1).replace('.', ',');
+let nextId = 1;
+const sortP = () => P.sort((a,b) => a.s-b.s);
+
+/* ---------- storage ---------- */
+function save(){
+  try { localStorage.setItem(KEY, JSON.stringify({name:R.name, coords:R.coords, points:P, settings:S})); } catch(e){}
+}
+function exportData(){ return JSON.stringify({name:R.name, coords:R.coords, points:P.map(({id,type,s,title,text})=>({id,type,s:Math.round(s),title,text}))}); }
+function loadData(d){
+  R = buildRoute(d.name || 'Route', d.coords);
+  P = (d.points || []).map(p => ({...p, id: nextId++}));
+  sortP();
+}
+function loadDemo(){
+  R = buildRoute(DEMO.name, DEMO.coords);
+  P = DEMO.pts.map(p => { const [x,y] = toXY(p.at[0], p.at[1]); return {id: nextId++, type:p.type, s: project(x,y).s, title:p.title, text:p.text}; });
+  sortP();
+}
+
+/* ---------- log ---------- */
+const logLines = [];
+function log(msg){
+  const t = new Date(), ts = t.toTimeString().slice(0,8);
+  const line = ts + '  ' + (st.s != null ? km(st.s)+' km  ' : '') + msg;
+  logLines.unshift(line);
+  if (logLines.length > 300) logLines.pop();
+  const div = document.createElement('div'); div.textContent = line;
+  const box = $('#log'); box.prepend(div);
+  while (box.children.length > 300) box.lastChild.remove();
+}
+
+/* ---------- ride state ---------- */
+const st = {mode:null, s:null, v:0, acc:null, dist:null, off:false, offCount:0, lastT:null, fired:new Set(), played:new Set(), missed:[], watch:null, simTimer:null, simS:0, fix:null};
+
+/* ---------- audio engine (knows nothing about the map) ---------- */
+const A = {kind:null, cur:null, sent:[], idx:0, utt:null, q:[], iq:[], resume:null, paused:false};
+let voice = null;
+function pickVoice(){
+  const vs = speechSynthesis.getVoices();
+  voice = vs.find(v => /^nl(-|_)NL/i.test(v.lang)) || vs.find(v => /^nl/i.test(v.lang)) || null;
+}
+if ('speechSynthesis' in window){ pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+const split = txt => (txt.match(/[^.!?]+[.!?]*/g) || [txt]).map(x => x.trim()).filter(Boolean);
+function speak(text, done){
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'nl-NL'; if (voice) u.voice = voice; u.rate = S.rate;
+  const fin = () => { if (A.utt !== u) return; A.utt = null; done && done(); };
+  u.onend = fin; u.onerror = fin;
+  A.utt = u;
+  speechSynthesis.speak(u);
+}
+function hush(){ A.utt = null; speechSynthesis.cancel(); }
+function nextStoryS(p){ const n = P.find(o => o.type==='story' && o.s > p.s); return n ? n.s : R.len + 1; }
+function expired(p){ return st.s != null && st.s >= nextStoryS(p); }
+function markMissed(p, why){
+  if (!st.missed.includes(p.id)) st.missed.push(p.id);
+  log('Gemist: ' + p.title + ' (' + why + ')');
+  renderPoints();
+}
+function startStory(p, idx){
+  A.kind = 'story'; A.cur = p; A.sent = split(p.text); A.idx = idx;
+  log((idx ? 'Hervat: ' : 'Verhaal: ') + p.title + (idx ? ' (zin ' + (idx+1) + ')' : ''));
+  sayNext();
+}
+function sayNext(){
+  if (A.idx >= A.sent.length){
+    st.played.add(A.cur.id);
+    st.missed = st.missed.filter(id => id !== A.cur.id);
+    log('Klaar: ' + A.cur.title);
+    A.kind = null; A.cur = null; renderAudio(); renderPoints(); next(); return;
+  }
+  renderAudio();
+  speak(A.sent[A.idx], () => { A.idx++; sayNext(); });
+}
+function next(){
+  if (A.kind) return;
+  if (A.iq.length){ playInstr(A.iq.shift()); return; }
+  if (A.paused){ renderAudio(); return; }
+  while (A.q.length){
+    const it = A.q.shift();
+    if (!it.keep && expired(it.p)){ markMissed(it.p, 'verlopen in de rij'); continue; }
+    startStory(it.p, it.idx); return;
+  }
+  renderAudio();
+}
+function playInstr(p){
+  A.kind = 'instr'; A.cur = p;
+  log('Aanwijzing: ' + p.text);
+  renderAudio();
+  speak(p.text, () => {
+    A.kind = null; A.cur = null;
+    if (A.iq.length){ playInstr(A.iq.shift()); return; }
+    if (A.resume){
+      const r = A.resume; A.resume = null;
+      if (A.paused){ A.q.unshift({...r, keep:true}); renderAudio(); return; }
+      startStory(r.p, r.idx); return;
+    }
+    next();
+  });
+}
+const Audio = {
+  story(p, manual){
+    if (manual){
+      if (A.kind === 'story'){ A.q.unshift({p:A.cur, idx:A.idx, keep:true}); hush(); A.kind = null; A.cur = null; }
+      A.q = A.q.filter(it => it.p.id !== p.id);
+      if (A.kind === 'instr'){ A.q.unshift({p, idx:0, keep:true}); log('Handmatig in de rij na aanwijzing: ' + p.title); return; }
+      A.paused = false; startStory(p, 0); return;
+    }
+    if (A.kind || A.paused || A.iq.length){ A.q.push({p, idx:0}); log('In de rij: ' + p.title); renderAudio(); return; }
+    startStory(p, 0);
+  },
+  instr(p){
+    if (A.paused && !S.keepInstr){ log('Aanwijzing overgeslagen (pauze): ' + p.text); return; }
+    if (A.kind === 'instr'){ A.iq.push(p); return; }
+    if (A.kind === 'story'){ A.resume = {p:A.cur, idx:A.idx}; hush(); A.kind = null; A.cur = null; log('Verhaal gepauzeerd voor aanwijzing'); }
+    playInstr(p);
+  },
+  pause(){
+    if (A.paused) return;
+    A.paused = true;
+    if (A.kind === 'story'){ A.q.unshift({p:A.cur, idx:A.idx, keep:true}); hush(); A.kind = null; A.cur = null; }
+    log('Pauze'); renderAudio();
+  },
+  play(){ if (!A.paused) return; A.paused = false; log('Verder'); next(); },
+  reset(){ hush(); Object.assign(A, {kind:null, cur:null, sent:[], idx:0, q:[], iq:[], resume:null, paused:false}); renderAudio(); }
+};
+
+/* ---------- position processing ---------- */
+function processFix(f){
+  st.fix = f; st.acc = f.acc;
+  setMe(f.lon, f.lat);
+  if (f.acc > S.maxAcc){ log('Meting genegeerd: ± ' + Math.round(f.acc) + ' m'); renderStatus(); return; }
+  const [x,y] = toXY(f.lon, f.lat);
+  let p;
+  if (st.s == null) p = project(x, y);
+  else if (st.off) p = project(x, y, st.s - 200, Infinity);
+  else p = project(x, y, st.s - 150, st.s + Math.max(400, st.v*25)) || project(x, y, st.s - 200, Infinity);
+  if (!p){ renderStatus(); return; }
+  st.dist = p.d;
+  if (p.d > S.offDist){
+    st.offCount++;
+    if (st.offCount >= 3 && !st.off){
+      st.off = true; log('Van de route af (' + Math.round(p.d) + ' m)');
+      Audio.instr({id:'off', type:'instr', title:'Van de route', text:'Je bent van de route af. Keer terug naar de route.'});
+    }
+    setLink(f, p.s); renderStatus(); return;
+  }
+  if (st.off){ st.off = false; log('Terug op de route'); }
+  st.offCount = 0; setLink(null);
+  const first = st.s == null;
+  if (f.speed != null && f.speed >= 0) st.v = f.speed;
+  else if (!first && st.lastT){ const dt = (f.t - st.lastT)/1000; if (dt > 0) st.v = 0.7*st.v + 0.3*Math.max(0, (p.s - st.s)/dt); }
+  st.lastT = f.t;
+  if (first){
+    st.s = p.s;
+    log('Start op ' + km(p.s) + ' km');
+    for (const o of P) if (o.s < st.s - 50){ st.fired.add(o.id); if (o.type === 'story') markMissed(o, 'voor het startpunt'); }
+  } else if (p.s > st.s) st.s = p.s;
+  checkTriggers();
+  setDone(); renderStatus();
+}
+function checkTriggers(){
+  for (const o of P){
+    if (st.fired.has(o.id)) continue;
+    if (o.type === 'instr'){
+      const lead = Math.max(30, Math.min(250, st.v * S.leadSec));
+      if (st.s >= o.s - lead){
+        st.fired.add(o.id);
+        if (st.s <= o.s + 30) Audio.instr(o); else log('Aanwijzing te laat, overgeslagen: ' + o.title);
+      }
+    } else if (st.s >= o.s){
+      st.fired.add(o.id);
+      if (expired(o)) markMissed(o, 'al voorbij'); else Audio.story(o);
+    }
+  }
+}
+
+/* ---------- ride control ---------- */
+let wake = null;
+async function keepAwake(){ try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch(e){ log('Scherm-aan niet gelukt: ' + e.message); } }
+document.addEventListener('visibilitychange', () => { if (st.mode && document.visibilityState === 'visible') keepAwake(); });
+function resetRide(){
+  Object.assign(st, {s:null, v:0, acc:null, dist:null, off:false, offCount:0, lastT:null, fired:new Set(), played:new Set(), missed:[], simS:0, fix:null});
+  Audio.reset(); setDone(); setLink(null); renderPoints();
+}
+function begin(mode){
+  if (!R){ log('Geen route geladen'); return; }
+  resetRide();
+  st.mode = mode;
+  speechSynthesis.cancel();
+  speak(mode === 'gps' ? 'Route gestart.' : 'Simulatie gestart.', null);
+  keepAwake();
+  $('#bGps').disabled = $('#bSim').disabled = true; $('#bStop').disabled = $('#bPause').disabled = false;
+  if (mode === 'gps'){
+    if (!navigator.geolocation){ log('Geen GPS beschikbaar'); return; }
+    st.watch = navigator.geolocation.watchPosition(
+      pos => processFix({lat:pos.coords.latitude, lon:pos.coords.longitude, acc:pos.coords.accuracy, speed:pos.coords.speed, t:pos.timestamp}),
+      err => log('GPS-fout: ' + err.message),
+      {enableHighAccuracy:true, maximumAge:1000, timeout:20000});
+    log('GPS gestart');
+  } else {
+    st.simS = 0; log('Simulatie gestart');
+    const tick = 500;
+    st.simTimer = setInterval(() => {
+      const v = $('#simSpeed').value/3.6, mul = +$('#simMul').value, noise = +$('#simNoise').value;
+      st.simS += v * tick/1000 * mul;
+      if (st.simS > R.len){ log('Simulatie: einde route'); stop(); return; }
+      let [lon, lat] = posAt(st.simS);
+      const bad = noise && Math.random() < 0.05;
+      const n = bad ? noise*4 : noise;
+      lon += (Math.random()*2-1) * n / R.kx; lat += (Math.random()*2-1) * n / R.ky;
+      processFix({lat, lon, acc: bad ? n*1.5 : Math.max(5, noise), speed: v*mul, t: Date.now()});
+    }, tick);
+  }
+  renderStatus();
+}
+function stop(){
+  if (st.watch != null) navigator.geolocation.clearWatch(st.watch);
+  clearInterval(st.simTimer);
+  st.watch = null; st.simTimer = null; st.mode = null;
+  Audio.reset();
+  try { wake && wake.release(); } catch(e){}
+  wake = null;
+  $('#bGps').disabled = $('#bSim').disabled = false; $('#bStop').disabled = $('#bPause').disabled = true;
+  $('#bPause').textContent = 'Pauze';
+  log('Gestopt'); renderStatus();
+}
+
+/* ---------- recording ---------- */
+let rec = null;
+function toggleRec(){
+  if (rec){
+    navigator.geolocation.clearWatch(rec.watch);
+    const c = rec.coords; rec = null; $('#bRec').textContent = 'Opname starten';
+    if (c.length < 2){ log('Opname te kort'); return; }
+    R = buildRoute('Opgenomen route ' + new Date().toLocaleDateString('nl-NL'), c); P = []; save(); drawAll(); fit();
+    log('Route opgenomen: ' + km(R.len) + ' km'); return;
+  }
+  if (!navigator.geolocation){ log('Geen GPS beschikbaar'); return; }
+  rec = {coords: [], watch: null};
+  rec.watch = navigator.geolocation.watchPosition(pos => {
+    const {latitude:lat, longitude:lon, accuracy:acc} = pos.coords;
+    setMe(lon, lat);
+    if (acc > 30) return;
+    const last = rec.coords[rec.coords.length-1];
+    if (last){
+      const dx = (lon-last[0])*Math.cos(lat*Math.PI/180)*111320, dy = (lat-last[1])*110540;
+      if (Math.hypot(dx, dy) < 10) return;
+    }
+    rec.coords.push([+lon.toFixed(6), +lat.toFixed(6)]);
+    $('#bRec').textContent = 'Opname stoppen (' + rec.coords.length + ' punten)';
+  }, err => log('GPS-fout: ' + err.message), {enableHighAccuracy:true, maximumAge:0, timeout:20000});
+  $('#bRec').textContent = 'Opname stoppen'; log('Opname gestart');
+}
+
+/* ---------- map ---------- */
+const map = new maplibregl.Map({
+  container: 'map',
+  style: {version:8, sources:{osm:{type:'raster', tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize:256, attribution:'© OpenStreetMap'}}, layers:[{id:'osm', type:'raster', source:'osm'}]},
+  center: [5.67, 52.778], zoom: 12
+});
+let follow = true;
+const fc = feats => ({type:'FeatureCollection', features:feats});
+const line = c => ({type:'Feature', geometry:{type:'LineString', coordinates:c}, properties:{}});
+function src(id){ return map.getSource(id); }
+map.on('load', () => {
+  for (const id of ['route','done','link','pts','me']) map.addSource(id, {type:'geojson', data:fc([])});
+  map.addLayer({id:'route', type:'line', source:'route', paint:{'line-color':'#00463c', 'line-width':6, 'line-opacity':.45}});
+  map.addLayer({id:'done', type:'line', source:'done', paint:{'line-color':'#00463c', 'line-width':6}});
+  map.addLayer({id:'link', type:'line', source:'link', paint:{'line-color':'#ff6f59', 'line-width':3, 'line-dasharray':[2,2]}});
+  map.addLayer({id:'pts', type:'circle', source:'pts', paint:{'circle-radius':8, 'circle-color':['match',['get','type'],'instr','#e08a00','#1f7a5c'], 'circle-stroke-color':'#fff', 'circle-stroke-width':2, 'circle-opacity':['case',['get','done'],.45,1]}});
+  map.addLayer({id:'me', type:'circle', source:'me', paint:{'circle-radius':9, 'circle-color':'#2f6bff', 'circle-stroke-color':'#fff', 'circle-stroke-width':3}});
+  drawAll(); fit();
+  map.on('click', 'pts', e => { const id = e.features[0].properties.id; const p = P.find(o => o.id === id); if (!p) return; e.preventDefault(); onPointTap(p); });
+  map.on('click', e => { if (e.defaultPrevented || !editMode || !R) return; const [x,y] = toXY(e.lngLat.lng, e.lngLat.lat); const pr = project(x,y); if (pr.d > 80){ log('Te ver van de route om te plaatsen'); return; } openForm(null, pr.s); });
+  map.on('dragstart', () => { if (st.mode){ follow = false; $('#follow').textContent = 'Volg mij: uit'; } });
+});
+function drawAll(){
+  if (!map.getSource('route') || !R) return;
+  src('route').setData(fc([line(R.coords)]));
+  drawPoints(); setDone();
+  $('#rInfo').textContent = R.name + ' · ' + km(R.len) + ' km · ' + P.length + ' punten';
+}
+function drawPoints(){
+  if (!map.getSource('pts')) return;
+  src('pts').setData(fc(P.map(p => ({type:'Feature', geometry:{type:'Point', coordinates:posAt(p.s)}, properties:{id:p.id, type:p.type, done:st.fired.has(p.id)}}))));
+}
+function setDone(){ if (map.getSource('done') && R) src('done').setData(fc(st.s != null ? [line(lineTo(st.s))] : [])); drawPoints(); }
+function setMe(lon, lat){
+  if (map.getSource('me')) src('me').setData(fc([{type:'Feature', geometry:{type:'Point', coordinates:[lon,lat]}, properties:{}}]));
+  if (follow && (st.mode || rec)) map.easeTo({center:[lon,lat], duration:400});
+}
+function setLink(f, s){ if (!map.getSource('link')) return; src('link').setData(fc(f ? [line([[f.lon,f.lat], posAt(s)])] : [])); }
+function fit(){
+  if (!R || !map.loaded()) return;
+  const b = new maplibregl.LngLatBounds(R.coords[0], R.coords[0]);
+  R.coords.forEach(c => b.extend(c));
+  map.fitBounds(b, {padding:30, duration:0});
+}
+
+/* ---------- points editing ---------- */
+let editMode = false, editing = null, editS = 0;
+function onPointTap(p){
+  if (editMode){ openForm(p, p.s); return; }
+  if (p.type === 'story'){ Audio.story(p, true); }
+  else log('Aanwijzing (' + km(p.s) + ' km): ' + p.text);
+}
+function openForm(p, s){
+  editing = p; editS = s;
+  $('#fType').value = p ? p.type : 'story'; $('#fTitle').value = p ? p.title : ''; $('#fText').value = p ? p.text : '';
+  $('#fPos').textContent = 'Op ' + km(s) + ' km langs de route';
+  $('#fDel').style.display = p ? '' : 'none';
+  $('#form').style.display = 'block';
+  showTab('punten'); $('#fTitle').focus();
+}
+function closeForm(){ $('#form').style.display = 'none'; editing = null; }
+$('#fSave').onclick = () => {
+  const v = {type:$('#fType').value, title:$('#fTitle').value.trim() || 'Zonder titel', text:$('#fText').value.trim() || $('#fTitle').value.trim()};
+  if (editing) Object.assign(editing, v); else P.push({id:nextId++, s:editS, ...v});
+  sortP(); save(); drawAll(); renderPoints(); closeForm();
+};
+$('#fDel').onclick = () => { P = P.filter(o => o !== editing); save(); drawAll(); renderPoints(); closeForm(); };
+$('#fCancel').onclick = closeForm;
+$('#bEdit').onclick = () => { editMode = !editMode; $('#bEdit').textContent = 'Punten plaatsen: ' + (editMode ? 'aan' : 'uit'); $('#editHint').style.display = editMode ? 'block' : 'none'; };
+
+/* ---------- rendering ---------- */
+function renderStatus(){
+  $('#cProg').textContent = (st.s != null ? km(st.s) : '0,0') + ' / ' + (R ? km(R.len) : '0,0') + ' km';
+  $('#cAcc').textContent = '± ' + (st.acc != null ? Math.round(st.acc) : '–') + ' m';
+  $('#cSpd').textContent = (st.mode ? Math.round(st.v*3.6) : '–') + ' km/u';
+  const c = $('#cState');
+  c.textContent = !st.mode ? 'gestopt' : st.off ? 'van route (' + Math.round(st.dist) + ' m)' : st.mode === 'sim' ? 'simulatie' : 'op route';
+  c.classList.toggle('bad', st.off);
+}
+function renderAudio(){
+  const k = $('#nowKind'), t = $('#nowText');
+  if (A.kind === 'story'){ k.textContent = 'Verhaal · zin ' + (A.idx+1) + ' van ' + A.sent.length; t.textContent = A.cur.title; }
+  else if (A.kind === 'instr'){ k.textContent = 'Routeaanwijzing'; t.textContent = A.cur.text; }
+  else { k.textContent = A.paused ? 'Gepauzeerd' : 'Audio'; t.textContent = 'Niets aan het afspelen'; }
+  $('#queueText').textContent = A.q.length ? 'In de rij: ' + A.q.map(it => it.p.title).join(', ') : '';
+}
+function item(p, extra){
+  const st2 = st.played.has(p.id) ? 'gespeeld' : st.missed.includes(p.id) ? 'gemist' : st.fired.has(p.id) ? 'gestart' : '';
+  const d = document.createElement('div'); d.className = 'item';
+  const dot = document.createElement('span'); dot.className = 'dot ' + p.type;
+  const t = document.createElement('div'); t.className = 't';
+  t.textContent = p.title;
+  const sm = document.createElement('small'); sm.textContent = km(p.s) + ' km · ' + (p.type === 'story' ? 'verhaal' : 'aanwijzing') + (st2 ? ' · ' + st2 : '');
+  t.append(sm); d.append(dot, t);
+  if (p.type === 'story'){ const b = document.createElement('button'); b.className = 'sm alt'; b.textContent = 'Afspelen'; b.onclick = () => Audio.story(p, true); d.append(b); }
+  const e = document.createElement('button'); e.className = 'sm alt'; e.textContent = 'Wijzig'; e.onclick = () => openForm(p, p.s); d.append(e);
+  return d;
+}
+function renderPoints(){
+  const m = $('#missed'), l = $('#plist');
+  m.replaceChildren(); l.replaceChildren();
+  const miss = P.filter(p => st.missed.includes(p.id));
+  if (!miss.length){ const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Nog niets gemist.'; m.append(n); }
+  miss.forEach(p => m.append(item(p)));
+  P.forEach(p => l.append(item(p)));
+  drawPoints();
+}
+
+/* ---------- wiring ---------- */
+function showTab(t){ document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === 't-' + t)); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+$('#bGps').onclick = () => begin('gps');
+$('#bSim').onclick = () => begin('sim');
+$('#bStop').onclick = stop;
+$('#bPause').onclick = () => { if (A.paused){ Audio.play(); $('#bPause').textContent = 'Pauze'; } else { Audio.pause(); $('#bPause').textContent = 'Verder'; } };
+$('#simSpeed').oninput = e => $('#simSpeedV').textContent = e.target.value;
+$('#follow').onclick = () => { follow = !follow; $('#follow').textContent = 'Volg mij: ' + (follow ? 'aan' : 'uit'); if (follow && st.fix) map.easeTo({center:[st.fix.lon, st.fix.lat]}); };
+$('#bDemo').onclick = () => { if (st.mode) stop(); loadDemo(); save(); resetRide(); drawAll(); fit(); log('Demoroute geladen'); };
+$('#bRec').onclick = () => { if (st.mode) stop(); toggleRec(); };
+$('#fGpx').onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const doc = new DOMParser().parseFromString(await file.text(), 'application/xml');
+    let nodes = [...doc.getElementsByTagName('trkpt')];
+    if (!nodes.length) nodes = [...doc.getElementsByTagName('rtept')];
+    const c = nodes.map(n => [+n.getAttribute('lon'), +n.getAttribute('lat')]).filter(([a,b]) => isFinite(a) && isFinite(b));
+    if (c.length < 2) throw new Error('geen spoor gevonden');
+    if (st.mode) stop();
+    R = buildRoute(file.name.replace(/\.gpx$/i, ''), c); P = []; save(); resetRide(); drawAll(); fit();
+    log('GPX geladen: ' + c.length + ' punten, ' + km(R.len) + ' km');
+  } catch(err){ log('GPX niet gelezen: ' + err.message); }
+  e.target.value = '';
+};
+$('#bExport').onclick = async () => {
+  if (!R) return;
+  const txt = exportData(); $('#io').value = txt;
+  try { await navigator.clipboard.writeText(txt); $('#ioMsg').textContent = 'Gekopieerd naar het klembord.'; } catch(e){ $('#ioMsg').textContent = 'Staat in het tekstvak; kopieer het daar.'; }
+};
+$('#bImport').onclick = () => {
+  try { const d = JSON.parse($('#io').value); if (!d.coords || d.coords.length < 2) throw new Error('geen coords'); if (st.mode) stop(); loadData(d); save(); resetRide(); drawAll(); fit(); $('#ioMsg').textContent = 'Geïmporteerd.'; log('Route geïmporteerd'); }
+  catch(e){ $('#ioMsg').textContent = 'Kon niet importeren: ' + e.message; }
+};
+$('#bClearLog').onclick = () => { logLines.length = 0; $('#log').replaceChildren(); };
+$('#bCopyLog').onclick = async () => { try { await navigator.clipboard.writeText(logLines.slice().reverse().join('\n')); log('Log gekopieerd'); } catch(e){ log('Kopiëren lukte niet'); } };
+const bindSet = (id, key, num) => { const el = $(id); el.value = S[key]; el.onchange = () => { S[key] = num ? +el.value : el.value; save(); }; };
+function bindSettings(){
+  bindSet('#sLead', 'leadSec', true); bindSet('#sAcc', 'maxAcc', true); bindSet('#sOff', 'offDist', true); bindSet('#sRate', 'rate', true);
+  $('#sKeep').checked = S.keepInstr; $('#sKeep').onchange = () => { S.keepInstr = $('#sKeep').checked; save(); };
+}
+
+/* ---------- start ---------- */
+try {
+  const d = JSON.parse(localStorage.getItem(KEY) || 'null');
+  if (d && d.coords){ Object.assign(S, d.settings || {}); loadData(d); } else loadDemo();
+} catch(e){ loadDemo(); }
+bindSettings(); renderStatus(); renderAudio(); renderPoints(); drawAll();
+if (!('speechSynthesis' in window)) log('Deze browser kan niet voorlezen');
+log('Klaar. Kies Start met GPS of Start simulatie.');
+}
+</script>
+</body>
+</html>
